@@ -613,6 +613,13 @@ def sector_payload(groups: list, weeks: int, basis: str, days_3m: int, scope: st
                          "last": status.get(n, {}).get("last"), "note": status.get(n, {}).get("note", "")})
                    for n, g, _ in catalog],
     }
+    # relative rotation graph: always the major sector/thematic indices, whatever the filters above
+    rrg_names = [n for n in sectors.MAJOR if sectors.GROUP.get(n) != "Benchmark"]
+    rrg = {"cfg": sectors.RRG_CFG, "bench": {}}
+    for b in sectors.RRG_CFG["benchmarks"]:
+        r = sectors.rrg(data, b, rrg_names)
+        if r["series"]:
+            rrg["bench"][b] = {"weeks": [_j(w) for w in r["weeks"]], "series": r["series"]}
     data = {n: d for n, d in data.items() if n in names}
     if not data:
         return {"ok": False, "error": "No index could be loaded from niftyindices.com. The data status list below "
@@ -632,7 +639,7 @@ def sector_payload(groups: list, weeks: int, basis: str, days_3m: int, scope: st
                           "score": r["score"], "drillable": bool(pages.get(name))})
                     | {"trail": [_j(v) for v in hist.loc[name].tolist()]})
     return {"ok": True, "asOf": _j(latest), "rows": rows, "weeks": [_j(d) for d in hist.columns],
-            "notes": sectors.rotation_notes(hist), "coverage": coverage,
+            "notes": sectors.rotation_notes(hist), "coverage": coverage, "rrg": rrg,
             "failed": [n for n in names if n not in data], "scope": scope,
             "lenderIndices": sorted(sectors.LENDER_INDICES),
             "settings": {"scope": scope, "groups": groups, "weeks": weeks, "basis": basis, "days3m": days_3m},

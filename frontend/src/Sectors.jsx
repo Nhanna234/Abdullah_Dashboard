@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Field, Seg, Toggle, day, downloadCSV, num, pct, rankColor, retStyle, useSort } from "./ui.jsx";
-import { Bump, RankHeat, RSChart } from "./charts.jsx";
+import { Bump, QUAD, RankHeat, RRGChart, RSChart, quadOf, shortName } from "./charts.jsx";
 
 const GROUPS = [
   ["Sector", "Sectors"],
@@ -127,6 +127,8 @@ function SectorBody({ d, args, ask, pending }) {
         rsSet={rsSet} setRsSet={setRsSet} runDrill={runDrill} drillable={drillable} lenderSet={lenderSet}
         resetPicks={() => setPicks(defaultPicks(rsSet.noLenders))}
         selectAll={() => setPicks(drillable.map((r) => r.name))} clearPicks={() => setPicks([])} />
+
+      <Rotation rrg={d.rrg} />
 
       <History d={d} />
     </>
@@ -377,6 +379,93 @@ function Drill({ args, ask, pending, picks, togglePick, setPicks, rsSet, setRsSe
   );
 }
 
+const QUAD_ORDER = ["Leading", "Weakening", "Lagging", "Improving"];   // the usual clockwise path
+
+function Rotation({ rrg }) {
+  const benches = Object.keys(rrg?.bench || {});
+  const [bench, setBench] = useState(benches[0]);
+  const [tail, setTail] = useState(8);
+  const [hidden, setHidden] = useState(() => new Set());
+  const [focus, setFocus] = useState(null);
+  if (!benches.length) {
+    return (
+      <section className="section">
+        <h2 className="section-title">Relative rotation graph</h2>
+        <p className="faint">Not available: the benchmark's prices did not load. The data status list at the bottom shows what each index returned.</p>
+      </section>
+    );
+  }
+  const b = rrg.bench[bench] || rrg.bench[benches[0]];
+  // last week's direction, scaled like the chart (each axis spans its own range)
+  const k = b.weeks.length - 1;
+  const sx = Math.max(0.6, ...b.series.map((s) => Math.abs((s.x[k] ?? 100) - 100)));
+  const sy = Math.max(0.3, ...b.series.map((s) => Math.abs((s.y[k] ?? 100) - 100)));
+  const latest = b.series.map((s) => {
+    const x = s.x[k], y = s.y[k], px = s.x[k - 1], py = s.y[k - 1];
+    return { name: s.name, x, y, quad: x == null || y == null ? null : quadOf(x, y),
+             angle: px == null || py == null ? null : (Math.atan2((y - py) / sy, (x - px) / sx) * 180) / Math.PI };
+  }).filter((r) => r.quad);
+  const shown = b.series.filter((s) => !hidden.has(s.name));
+  const toggle = (n) => setHidden((h) => { const c = new Set(h); c.has(n) ? c.delete(n) : c.add(n); return c; });
+  const onlyQuad = (q) => setHidden(new Set(latest.filter((r) => r.quad !== q).map((r) => r.name)));
+  return (
+    <section className="section" aria-label="Relative rotation graph">
+      <div className="section-head">
+        <h2 className="section-title">Relative rotation graph, weekly</h2>
+        <span className="section-note">{b.series.length} major sector and thematic indices against {bench}. The newest point is the week so far ({day(b.weeks[b.weeks.length - 1])}).</span>
+      </div>
+      <p className="lede-small">
+        Right of centre: beating {bench} over recent months. Above centre: that lead is growing (or the lag is shrinking).
+        Indices usually travel clockwise: Improving, then Leading, then Weakening, then Lagging. Each tail shows the path over the last {tail} weeks; the big dot is now.
+      </p>
+      <div className="controls" style={{ marginBottom: 12 }}>
+        <Field label="Benchmark"><Seg label="Benchmark" value={bench} onChange={setBench} options={benches.map((x) => [x, x])} /></Field>
+        <Field label="Tail"><Seg label="Tail length" value={tail} onChange={setTail} options={[[4, "4 weeks"], [8, "8 weeks"], [12, "12 weeks"]]} /></Field>
+      </div>
+      <div className="rrg">
+        <div className="panel rrg-plot">
+          {shown.length ? <RRGChart series={shown} weeks={b.weeks} tail={tail} focus={focus} setFocus={setFocus} />
+            : <p className="faint">Every index is hidden. Pick some from the list.</p>}
+        </div>
+        <div className="panel rrg-list">
+          <div className="rrg-list-head">
+            <span>Click a name to show or hide it</span>
+            <span>
+              <button type="button" className="linkbtn" onClick={() => setHidden(new Set())}>Show all</button>
+              <button type="button" className="linkbtn" onClick={() => setHidden(new Set(latest.map((r) => r.name)))}>Hide all</button>
+            </span>
+          </div>
+          {QUAD_ORDER.map((q) => {
+            const inQ = latest.filter((r) => r.quad === q).sort((a, c) => c.x - a.x);
+            return (
+              <div key={q} className="rrg-q">
+                <h4 style={{ color: QUAD[q].ink }}>
+                  {q} <span className="faint">{inQ.length}</span>
+                  {inQ.length > 0 && <button type="button" className="linkbtn" onClick={() => onlyQuad(q)}>only these</button>}
+                </h4>
+                {inQ.length === 0 && <p className="faint" style={{ margin: "2px 0 0" }}>None</p>}
+                <ul>
+                  {inQ.map((r) => (
+                    <li key={r.name}>
+                      <button type="button" aria-pressed={!hidden.has(r.name)} onClick={() => toggle(r.name)}
+                        onMouseEnter={() => !hidden.has(r.name) && setFocus(r.name)} onMouseLeave={() => setFocus(null)}
+                        title={`RS-Ratio ${num(r.x, 2)}, RS-Momentum ${num(r.y, 2)}`}>
+                        <i style={{ background: QUAD[q].ink }} />
+                        <span className="nm">{shortName(r.name)}</span>
+                        {r.angle != null && <span className="dir" aria-label="direction of the last week's move" style={{ transform: `rotate(${-r.angle}deg)` }}>→</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function History({ d }) {
   const n = d.rows.length;
   const [chosen, setChosen] = useState(d.rows.slice(0, 5).map((r) => r.name));
@@ -456,6 +545,14 @@ function Method({ d, drill }) {
           <li>52-week high and low: the highest daily high and lowest daily low of the last 365 days.</li>
           <li>Rank(1,3,6) = {d.cfg.w_1m} × rank of 1M + {d.cfg.w_3m} × rank of 3M + {d.cfg.w_6m} × rank of 6M, where rank 1 is the best return and ties share a rank. Lower is better; ties go to the better 1M return.</li>
           <li>Rank history repeats the same calculation as of the last trading day of each week.</li>
+        </ul>
+        <h4>Relative rotation graph</h4>
+        <ul>
+          <li>Weekly closes (the last trading day of each week; the newest week is the week so far). RS = the index divided by the benchmark (Nifty 50 or Nifty 500).</li>
+          <li>RS-Ratio = 100 × EMA of RS over {d.rrg?.cfg?.fast ?? 6} weeks ÷ EMA of RS over {d.rrg?.cfg?.slow ?? 20} weeks. Above 100 means relative strength is in an uptrend.</li>
+          <li>RS-Momentum = 100 × RS-Ratio ÷ its own {d.rrg?.cfg?.signal ?? 6}-week EMA. Above 100 means RS-Ratio is rising.</li>
+          <li>The original RRG formulas (Julius de Kempenaer) are not published, so this is an approximation built the same way. Quadrants and direction agree with commercial RRG charts in most cases, but the numbers will not match them exactly.</li>
+          <li>It always shows the major sector and thematic indices, whatever the filters at the top of the page.</li>
         </ul>
         <h4>Strong stocks (the Abu Abdullah screener, same defaults)</h4>
         <ul>

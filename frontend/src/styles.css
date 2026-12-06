@@ -233,6 +233,36 @@ details.more .body { padding: 12px 0 4px 28px; max-width: 92ch; }
 
 .footer { margin-top: 34px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 12px; }
 
+/* ── relative rotation graph ─────────────────────────── */
+.lede-small { margin: 0 0 14px; max-width: 78ch; font-size: 14px; line-height: 1.55; color: var(--ink-2); }
+.rrg { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 14px; align-items: start; }
+.rrg-plot { padding: 12px 12px 6px; }
+.rrg-list { padding: 12px 14px; font-size: 13px; }
+.rrg-list-head { display: flex; justify-content: space-between; gap: 8px; color: var(--ink-3); font-size: 12px; margin-bottom: 6px; }
+.rrg-q { padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.rrg-list-head + .rrg-q { border-top: 0; }
+.rrg-q h4 { margin: 0 0 4px; font-size: 13px; font-weight: 700; display: flex; gap: 6px; align-items: baseline; }
+.rrg-q h4 .linkbtn { margin-left: auto; }
+.rrg-q ul { list-style: none; margin: 0; padding: 0; }
+.rrg-q li button {
+  display: flex; align-items: center; gap: 7px; width: 100%; border: 0; background: none; padding: 3px 4px; border-radius: 4px;
+  font: inherit; color: var(--ink); cursor: pointer; text-align: left;
+}
+.rrg-q li button:hover { background: var(--line-soft); }
+.rrg-q li button[aria-pressed="false"] { color: var(--ink-3); text-decoration: line-through; }
+.rrg-q li button[aria-pressed="false"] i { opacity: 0.25; }
+.rrg-q li i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.rrg-q li .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rrg-q li .dir { display: inline-block; color: var(--ink-2); font-size: 13px; line-height: 1; }
+.linkbtn { border: 0; background: none; padding: 0 0 0 8px; font: inherit; font-size: 12px; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.linkbtn:focus-visible, .rrg-q li button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 860px) {
+  .rrg { grid-template-columns: 1fr; }
+  .rrg-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+  .rrg-list-head { grid-column: 1 / -1; }
+  .rrg-list-head + .rrg-q + .rrg-q { border-top: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (max-width: 1100px) { .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 860px) {

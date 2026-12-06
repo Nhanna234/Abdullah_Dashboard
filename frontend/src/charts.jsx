@@ -417,3 +417,113 @@ export function RSChart({ trail, months }) {
     </div>
   );
 }
+
+/* ---------- relative rotation graph: RS-Ratio (x) against RS-Momentum (y), centred on 100 ---------- */
+export const QUAD = {
+  Leading: { ink: "#0e6b3a", tint: "#e6f2ea", where: "right, top" },
+  Weakening: { ink: "#9a6400", tint: "#fbf4dd", where: "right, bottom" },
+  Lagging: { ink: "#a3222f", tint: "#f9e7e6", where: "left, bottom" },
+  Improving: { ink: "#2f3c8f", tint: "#e8eaf7", where: "left, top" },
+};
+export const quadOf = (x, y) => (x >= 100 ? (y >= 100 ? "Leading" : "Weakening") : (y >= 100 ? "Improving" : "Lagging"));
+export const shortName = (n) => n.replace(/^Nifty (India )?/, "").replace(" Services Sector", " Services").replace("Financial Services", "Fin Services");
+
+export function RRGChart({ series, weeks, tail, focus, setFocus }) {
+  const tip = useTip();
+  const w = useWidth(tip.box);
+  const height = Math.round(Math.min(Math.max(w * 0.72, 360), 620));
+  const left = 58, right = 14, top = 14, bottom = 40;
+  const iw = Math.max(w - left - right, 40), ih = height - top - bottom;
+  const first = weeks.length - tail;
+  const lines = series.map((s) => {
+    const pts = [];
+    for (let j = Math.max(first, 0); j < weeks.length; j++) if (s.x[j] != null && s.y[j] != null) pts.push({ j, x: s.x[j], y: s.y[j] });
+    const h = pts[pts.length - 1];
+    return { ...s, pts, head: h, quad: h ? quadOf(h.x, h.y) : null };
+  }).filter((s) => s.head);
+  // symmetric around 100 on each axis, wide enough for every point shown
+  const all = lines.flatMap((s) => s.pts);
+  const spanX = Math.max(0.6, ...all.map((p) => Math.abs(p.x - 100))) * 1.12;
+  const spanY = Math.max(0.3, ...all.map((p) => Math.abs(p.y - 100))) * 1.12;
+  const X = (v) => left + ((v - (100 - spanX)) / (2 * spanX)) * iw;
+  const Y = (v) => top + (1 - (v - (100 - spanY)) / (2 * spanY)) * ih;
+  const tx = niceTicks(100 - spanX, 100 + spanX, 6), ty = niceTicks(100 - spanY, 100 + spanY, 6);
+  const dec = (ticks) => [0, 1, 2].find((k) => ticks.every((t) => Math.abs(t * 10 ** k - Math.round(t * 10 ** k)) < 1e-6)) ?? 2;
+
+  // labels next to each head; nudge a label up or down until it no longer overlaps one already placed
+  const boxes = [];
+  const labels = [...lines].sort((a, b) => Y(a.head.y) - Y(b.head.y)).map((s) => {
+    const text = shortName(s.name);
+    const tw = text.length * 6.3 + 4;
+    const hx = X(s.head.x), hy = Y(s.head.y);
+    const flip = hx + 8 + tw > left + iw;
+    const lx = flip ? hx - 8 - tw : hx + 8;
+    let ly = hy + 4;
+    for (const dy of [0, -12, 12, -24, 24, -36, 36]) {
+      const b = { x: lx, y: hy + 4 + dy - 10, w: tw, h: 12 };
+      if (!boxes.some((o) => b.x < o.x + o.w && o.x < b.x + b.w && b.y < o.y + o.h && o.y < b.y + b.h)) { ly = hy + 4 + dy; boxes.push(b); break; }
+    }
+    return { name: s.name, text, x: lx, y: ly, ink: QUAD[s.quad].ink };
+  });
+
+  const showTip = (s, p) => {
+    const q = quadOf(p.x, p.y);
+    tip.show(X(p.x), Y(p.y) + 8, (
+      <>
+        <div className="tip-date">{s.name}, week to {day(weeks[p.j])}</div>
+        <div>RS-Ratio {num(p.x, 2)}, RS-Momentum {num(p.y, 2)}</div>
+        <div style={{ color: QUAD[q].tint }}>{q}</div>
+      </>
+    ));
+  };
+  const dim = (name) => focus && focus !== name;
+
+  return (
+    <div className="chart" ref={tip.box} onMouseLeave={() => { tip.hide(); setFocus(null); }}>
+      {w > 0 && (
+        <svg viewBox={`0 0 ${w} ${height}`} height={height} role="img"
+          aria-label={`Relative rotation graph of ${lines.length} indices, last ${tail} weeks`}>
+          <rect x={X(100)} y={top} width={left + iw - X(100)} height={Y(100) - top} fill={QUAD.Leading.tint} />
+          <rect x={X(100)} y={Y(100)} width={left + iw - X(100)} height={top + ih - Y(100)} fill={QUAD.Weakening.tint} />
+          <rect x={left} y={Y(100)} width={X(100) - left} height={top + ih - Y(100)} fill={QUAD.Lagging.tint} />
+          <rect x={left} y={top} width={X(100) - left} height={Y(100) - top} fill={QUAD.Improving.tint} />
+          {tx.map((t) => <line key={`gx${t}`} x1={X(t)} x2={X(t)} y1={top} y2={top + ih} stroke="#fff" strokeOpacity={0.7} />)}
+          {ty.map((t) => <line key={`gy${t}`} x1={left} x2={left + iw} y1={Y(t)} y2={Y(t)} stroke="#fff" strokeOpacity={0.7} />)}
+          <line x1={X(100)} x2={X(100)} y1={top} y2={top + ih} stroke="var(--ink-3)" />
+          <line x1={left} x2={left + iw} y1={Y(100)} y2={Y(100)} stroke="var(--ink-3)" />
+          {tx.map((t) => <text key={`tx${t}`} x={X(t)} y={top + ih + 15} textAnchor="middle">{num(t, dec(tx))}</text>)}
+          {ty.map((t) => <text key={`ty${t}`} x={left - 6} y={Y(t) + 4} textAnchor="end">{num(t, dec(ty))}</text>)}
+          <text x={left + iw} y={height - 4} textAnchor="end" style={{ fill: "var(--ink-2)", fontWeight: 600 }}>RS-Ratio: trend of relative strength →</text>
+          <text transform={`translate(11 ${top + ih / 2}) rotate(-90)`} textAnchor="middle" style={{ fill: "var(--ink-2)", fontWeight: 600 }}>RS-Momentum →</text>
+          {Object.entries({ Improving: [left + 8, top + 18, "start"], Leading: [left + iw - 8, top + 18, "end"],
+            Lagging: [left + 8, top + ih - 9, "start"], Weakening: [left + iw - 8, top + ih - 9, "end"] }).map(([q, [x, y, a]]) => (
+            <text key={q} x={x} y={y} textAnchor={a} style={{ fill: QUAD[q].ink, fontSize: 13, fontWeight: 700, fontStretch: "115%", opacity: 0.85 }}>{q}</text>
+          ))}
+          {lines.map((s) => {
+            const ink = QUAD[s.quad].ink;
+            const d = `M${s.pts.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" L")}`;
+            const op = dim(s.name) ? 0.12 : 1;
+            return (
+              <g key={s.name} opacity={op} onMouseEnter={() => setFocus(s.name)} style={{ cursor: "default" }}>
+                <path d={d} fill="none" stroke={ink} strokeWidth={focus === s.name ? 2.4 : 1.4} strokeOpacity={0.75} strokeLinejoin="round" strokeLinecap="round" />
+                {s.pts.slice(0, -1).map((p, i) => (
+                  <circle key={p.j} cx={X(p.x)} cy={Y(p.y)} r={focus === s.name ? 3.4 : 2.2} fill={ink}
+                    fillOpacity={0.25 + (0.6 * i) / Math.max(s.pts.length - 1, 1)} onMouseEnter={() => showTip(s, p)} />
+                ))}
+                <circle cx={X(s.head.x)} cy={Y(s.head.y)} r={focus === s.name ? 6.5 : 5} fill={ink} stroke="#fff" strokeWidth={1.5}
+                  onMouseEnter={() => showTip(s, s.head)} />
+              </g>
+            );
+          })}
+          {labels.map((l) => (
+            <text key={l.name} x={l.x} y={l.y} opacity={dim(l.name) ? 0.12 : 1}
+              style={{ fill: l.ink, fontWeight: focus === l.name ? 750 : 600, fontSize: 11.5, paintOrder: "stroke", stroke: "rgba(255,255,255,.85)", strokeWidth: 3 }}>
+              {l.text}
+            </text>
+          ))}
+        </svg>
+      )}
+      {tip.node}
+    </div>
+  );
+}
