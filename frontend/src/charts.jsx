@@ -428,16 +428,29 @@ export const QUAD = {
 export const quadOf = (x, y) => (x >= 100 ? (y >= 100 ? "Leading" : "Weakening") : (y >= 100 ? "Improving" : "Lagging"));
 export const shortName = (n) => n.replace(/^Nifty (India )?/, "").replace(" Services Sector", " Services").replace("Financial Services", "Fin Services");
 
-export function RRGChart({ series, weeks, tail, focus, setFocus }) {
+/* smooth line through the points (Catmull-Rom spline drawn as cubic Bezier curves) */
+function smoothPath(pts) {
+  if (pts.length < 3) return `M${pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" L")}`;
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+
+export function RRGChart({ series, dates, tail, unit = "week", focus, setFocus }) {
   const tip = useTip();
   const w = useWidth(tip.box);
   const height = Math.round(Math.min(Math.max(w * 0.72, 360), 620));
   const left = 58, right = 14, top = 14, bottom = 40;
   const iw = Math.max(w - left - right, 40), ih = height - top - bottom;
-  const first = weeks.length - tail;
+  const first = dates.length - tail;
   const lines = series.map((s) => {
     const pts = [];
-    for (let j = Math.max(first, 0); j < weeks.length; j++) if (s.x[j] != null && s.y[j] != null) pts.push({ j, x: s.x[j], y: s.y[j] });
+    for (let j = Math.max(first, 0); j < dates.length; j++) if (s.x[j] != null && s.y[j] != null) pts.push({ j, x: s.x[j], y: s.y[j] });
     const h = pts[pts.length - 1];
     return { ...s, pts, head: h, quad: h ? quadOf(h.x, h.y) : null };
   }).filter((s) => s.head);
@@ -470,7 +483,7 @@ export function RRGChart({ series, weeks, tail, focus, setFocus }) {
     const q = quadOf(p.x, p.y);
     tip.show(X(p.x), Y(p.y) + 8, (
       <>
-        <div className="tip-date">{s.name}, week to {day(weeks[p.j])}</div>
+        <div className="tip-date">{s.name}, {unit} to {day(dates[p.j])}</div>
         <div>RS-Ratio {num(p.x, 2)}, RS-Momentum {num(p.y, 2)}</div>
         <div style={{ color: QUAD[q].tint }}>{q}</div>
       </>
@@ -482,7 +495,7 @@ export function RRGChart({ series, weeks, tail, focus, setFocus }) {
     <div className="chart" ref={tip.box} onMouseLeave={() => { tip.hide(); setFocus(null); }}>
       {w > 0 && (
         <svg viewBox={`0 0 ${w} ${height}`} height={height} role="img"
-          aria-label={`Relative rotation graph of ${lines.length} indices, last ${tail} weeks`}>
+          aria-label={`Relative rotation graph of ${lines.length} indices, last ${tail} ${unit}s`}>
           <rect x={X(100)} y={top} width={left + iw - X(100)} height={Y(100) - top} fill={QUAD.Leading.tint} />
           <rect x={X(100)} y={Y(100)} width={left + iw - X(100)} height={top + ih - Y(100)} fill={QUAD.Weakening.tint} />
           <rect x={left} y={Y(100)} width={X(100) - left} height={top + ih - Y(100)} fill={QUAD.Lagging.tint} />
@@ -501,11 +514,11 @@ export function RRGChart({ series, weeks, tail, focus, setFocus }) {
           ))}
           {lines.map((s) => {
             const ink = QUAD[s.quad].ink;
-            const d = `M${s.pts.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" L")}`;
+            const d = smoothPath(s.pts.map((p) => [X(p.x), Y(p.y)]));
             const op = dim(s.name) ? 0.12 : 1;
             return (
               <g key={s.name} opacity={op} onMouseEnter={() => setFocus(s.name)} style={{ cursor: "default" }}>
-                <path d={d} fill="none" stroke={ink} strokeWidth={focus === s.name ? 2.4 : 1.4} strokeOpacity={0.75} strokeLinejoin="round" strokeLinecap="round" />
+                <path d={d} fill="none" stroke={ink} strokeWidth={focus === s.name ? 2.6 : 1.6} strokeOpacity={0.7} strokeLinejoin="round" strokeLinecap="round" />
                 {s.pts.slice(0, -1).map((p, i) => (
                   <circle key={p.j} cx={X(p.x)} cy={Y(p.y)} r={focus === s.name ? 3.4 : 2.2} fill={ink}
                     fillOpacity={0.25 + (0.6 * i) / Math.max(s.pts.length - 1, 1)} onMouseEnter={() => showTip(s, p)} />

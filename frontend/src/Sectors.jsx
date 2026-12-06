@@ -128,7 +128,7 @@ function SectorBody({ d, args, ask, pending }) {
         resetPicks={() => setPicks(defaultPicks(rsSet.noLenders))}
         selectAll={() => setPicks(drillable.map((r) => r.name))} clearPicks={() => setPicks([])} />
 
-      <Rotation rrg={d.rrg} />
+      <Rotation weekly={d.rrg} monthly={args.rrgm} ask={ask} pending={pending} />
 
       <History d={d} />
     </>
@@ -380,24 +380,59 @@ function Drill({ args, ask, pending, picks, togglePick, setPicks, rsSet, setRsSe
 }
 
 const QUAD_ORDER = ["Leading", "Weakening", "Lagging", "Improving"];   // the usual clockwise path
+const TF = { W: { unit: "week", label: "Weekly", tail: 8 }, M: { unit: "month", label: "Monthly", tail: 6 } };
 
-function Rotation({ rrg }) {
-  const benches = Object.keys(rrg?.bench || {});
-  const [bench, setBench] = useState(benches[0]);
-  const [tail, setTail] = useState(8);
+function Rotation({ weekly, monthly, ask, pending }) {
+  const [tf, setTf] = useState("W");
+  const [bench, setBench] = useState("Nifty 50");
+  const [tail, setTail] = useState(TF.W.tail);
   const [hidden, setHidden] = useState(() => new Set());
   const [focus, setFocus] = useState(null);
-  if (!benches.length) {
-    return (
-      <section className="section">
+  // the monthly view needs about 6 years of history, so it is fetched only when first asked for
+  useEffect(() => {
+    if (tf === "M" && !monthly && !pending.rrgm) ask("rrgm");
+  }, [tf]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chooseTf = (v) => { setTf(v); setTail(TF[v].tail); };
+  const unit = TF[tf].unit;
+  const src = tf === "W" ? weekly : monthly;
+  const loading = tf === "M" && (pending.rrgm || !monthly);
+  const benches = Object.keys(src?.bench || {});
+  const b = src?.bench?.[bench] || src?.bench?.[benches[0]];
+  const benchName = src?.bench?.[bench] ? bench : benches[0];
+
+  const head = (
+    <>
+      <div className="section-head">
         <h2 className="section-title">Relative rotation graph</h2>
-        <p className="faint">Not available: the benchmark's prices did not load. The data status list at the bottom shows what each index returned.</p>
+        {b && <span className="section-note">{b.series.length} major sector and thematic indices against {benchName}, {TF[tf].label.toLowerCase()}. The newest point is the {unit} so far ({day(b.dates[b.dates.length - 1])}).</span>}
+      </div>
+      <p className="lede-small">
+        Right of centre: beating the benchmark over recent {unit}s. Above centre: that lead is growing (or the lag is shrinking).
+        Indices usually travel clockwise: Improving, then Leading, then Weakening, then Lagging. Each tail is the path over the last {tail} {unit}s; the big dot is now.
+      </p>
+      <div className="controls" style={{ marginBottom: 12 }}>
+        <Field label="Time frame"><Seg label="Time frame" value={tf} onChange={chooseTf} options={[["W", "Weekly"], ["M", "Monthly"]]} /></Field>
+        <Field label="Benchmark"><Seg label="Benchmark" value={benchName || bench} onChange={setBench} options={(benches.length ? benches : ["Nifty 50", "Nifty 500"]).map((x) => [x, x])} /></Field>
+        <Field label="Tail"><Seg label="Tail length" value={tail} onChange={setTail} options={[4, 6, 8, 12].map((n) => [n, `${n} ${unit}s`])} /></Field>
+      </div>
+    </>
+  );
+
+  if (loading || !b) {
+    return (
+      <section className="section" aria-label="Relative rotation graph">
+        {head}
+        <div className="panel">
+          {loading ? <p className="working" style={{ margin: 0 }}>Building the monthly view. The first time each day this downloads about 6 years of index history and can take a minute or two.</p>
+            : <p className="faint" style={{ margin: 0 }}>{src?.error || "Not available: the benchmark's prices did not load. The data status list at the bottom shows what each index returned."}</p>}
+        </div>
+        <RRGGuide />
       </section>
     );
   }
-  const b = rrg.bench[bench] || rrg.bench[benches[0]];
-  // last week's direction, scaled like the chart (each axis spans its own range)
-  const k = b.weeks.length - 1;
+
+  // last period's direction, scaled like the chart (each axis spans its own range)
+  const k = b.dates.length - 1;
   const sx = Math.max(0.6, ...b.series.map((s) => Math.abs((s.x[k] ?? 100) - 100)));
   const sy = Math.max(0.3, ...b.series.map((s) => Math.abs((s.y[k] ?? 100) - 100)));
   const latest = b.series.map((s) => {
@@ -410,21 +445,10 @@ function Rotation({ rrg }) {
   const onlyQuad = (q) => setHidden(new Set(latest.filter((r) => r.quad !== q).map((r) => r.name)));
   return (
     <section className="section" aria-label="Relative rotation graph">
-      <div className="section-head">
-        <h2 className="section-title">Relative rotation graph, weekly</h2>
-        <span className="section-note">{b.series.length} major sector and thematic indices against {bench}. The newest point is the week so far ({day(b.weeks[b.weeks.length - 1])}).</span>
-      </div>
-      <p className="lede-small">
-        Right of centre: beating {bench} over recent months. Above centre: that lead is growing (or the lag is shrinking).
-        Indices usually travel clockwise: Improving, then Leading, then Weakening, then Lagging. Each tail shows the path over the last {tail} weeks; the big dot is now.
-      </p>
-      <div className="controls" style={{ marginBottom: 12 }}>
-        <Field label="Benchmark"><Seg label="Benchmark" value={bench} onChange={setBench} options={benches.map((x) => [x, x])} /></Field>
-        <Field label="Tail"><Seg label="Tail length" value={tail} onChange={setTail} options={[[4, "4 weeks"], [8, "8 weeks"], [12, "12 weeks"]]} /></Field>
-      </div>
+      {head}
       <div className="rrg">
         <div className="panel rrg-plot">
-          {shown.length ? <RRGChart series={shown} weeks={b.weeks} tail={tail} focus={focus} setFocus={setFocus} />
+          {shown.length ? <RRGChart series={shown} dates={b.dates} tail={tail} unit={unit} focus={focus} setFocus={setFocus} />
             : <p className="faint">Every index is hidden. Pick some from the list.</p>}
         </div>
         <div className="panel rrg-list">
@@ -452,7 +476,7 @@ function Rotation({ rrg }) {
                         title={`RS-Ratio ${num(r.x, 2)}, RS-Momentum ${num(r.y, 2)}`}>
                         <i style={{ background: QUAD[q].ink }} />
                         <span className="nm">{shortName(r.name)}</span>
-                        {r.angle != null && <span className="dir" aria-label="direction of the last week's move" style={{ transform: `rotate(${-r.angle}deg)` }}>→</span>}
+                        {r.angle != null && <span className="dir" aria-label={`direction of the last ${unit}'s move`} style={{ transform: `rotate(${-r.angle}deg)` }}>→</span>}
                       </button>
                     </li>
                   ))}
@@ -460,9 +484,131 @@ function Rotation({ rrg }) {
               </div>
             );
           })}
+          {b.short?.length > 0 && <p className="faint" style={{ margin: "8px 0 0", fontSize: 12 }}>Not enough {unit}ly history to plot: {b.short.map(shortName).join(", ")}.</p>}
         </div>
       </div>
+      <RRGGuide />
     </section>
+  );
+}
+
+/* ---------- beginner's guide to the RRG ---------- */
+function GuideMap() {
+  // the four quadrants with the usual clockwise path drawn through them
+  return (
+    <svg viewBox="0 0 320 250" className="guide-map" role="img" aria-label="The four quadrants and the usual clockwise path">
+      <rect x="20" y="10" width="140" height="105" fill={QUAD.Improving.tint} />
+      <rect x="160" y="10" width="140" height="105" fill={QUAD.Leading.tint} />
+      <rect x="20" y="115" width="140" height="105" fill={QUAD.Lagging.tint} />
+      <rect x="160" y="115" width="140" height="105" fill={QUAD.Weakening.tint} />
+      <line x1="160" x2="160" y1="10" y2="220" stroke="#84928a" />
+      <line x1="20" x2="300" y1="115" y2="115" stroke="#84928a" />
+      <text x="28" y="28" style={{ fill: QUAD.Improving.ink, fontWeight: 700 }}>Improving</text>
+      <text x="292" y="28" textAnchor="end" style={{ fill: QUAD.Leading.ink, fontWeight: 700 }}>Leading</text>
+      <text x="28" y="212" style={{ fill: QUAD.Lagging.ink, fontWeight: 700 }}>Lagging</text>
+      <text x="292" y="212" textAnchor="end" style={{ fill: QUAD.Weakening.ink, fontWeight: 700 }}>Weakening</text>
+      <defs><marker id="gArr" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#13221b" /></marker></defs>
+      <path d="M110,150 C70,110 95,55 150,58 C205,60 235,80 228,112" fill="none" stroke="#13221b" strokeWidth="1.8" markerEnd="url(#gArr)" />
+      <path d="M226,128 C222,170 190,185 160,178 C120,172 100,165 104,156" fill="none" stroke="#13221b" strokeWidth="1.8" markerEnd="url(#gArr)" />
+      <text x="160" y="241" textAnchor="middle" style={{ fill: "#56665e", fontSize: 11 }}>RS-Ratio: behind ← 100 → ahead of the benchmark</text>
+      <text transform="translate(10 115) rotate(-90)" textAnchor="middle" style={{ fill: "#56665e", fontSize: 11 }}>RS-Momentum</text>
+    </svg>
+  );
+}
+
+function PatternSketch({ path, quads = ["Improving", "Leading", "Lagging", "Weakening"], label }) {
+  return (
+    <svg viewBox="0 0 120 90" className="guide-sketch" role="img" aria-label={label}>
+      <rect x="0" y="0" width="60" height="45" fill={QUAD[quads[0]].tint} />
+      <rect x="60" y="0" width="60" height="45" fill={QUAD[quads[1]].tint} />
+      <rect x="0" y="45" width="60" height="45" fill={QUAD[quads[2]].tint} />
+      <rect x="60" y="45" width="60" height="45" fill={QUAD[quads[3]].tint} />
+      <line x1="60" x2="60" y1="0" y2="90" stroke="#84928a" strokeWidth="0.8" />
+      <line x1="0" x2="120" y1="45" y2="45" stroke="#84928a" strokeWidth="0.8" />
+      <path d={path} fill="none" stroke="#13221b" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx={path.split(" ").slice(-1)[0].split(",")[0]} cy={path.split(" ").slice(-1)[0].split(",")[1]} r="4" fill="#13221b" stroke="#fff" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
+function RRGGuide() {
+  return (
+    <details className="more guide">
+      <summary>New to RRG? How to read this chart</summary>
+      <div className="body">
+        <div className="guide-intro">
+          <div>
+            <h4>The idea in one line</h4>
+            <p>The chart answers one question for every sector at once: is it beating the market, and is that getting better or worse?
+              "The market" is the benchmark you pick (Nifty 50 or Nifty 500). Every number on the chart is relative to it, so 100 means "exactly level with the market".</p>
+            <h4>The two directions</h4>
+            <p><b>Left to right (RS-Ratio): who is ahead.</b> Right of the centre line, the sector has done better than the market over recent weeks or months; left of it, worse. The further right, the bigger the lead.</p>
+            <p><b>Bottom to top (RS-Momentum): who is speeding up.</b> Above the centre line, the sector's lead is growing (or its lag is shrinking). Below it, the lead is shrinking (or the lag is growing).</p>
+            <p>Think of a race. Being right of centre means you are ahead of the pack. Being above centre means you are gaining on the pack right now. A runner can be ahead but slowing down, which is exactly what the Weakening box shows.</p>
+          </div>
+          <GuideMap />
+        </div>
+
+        <h4>The four boxes</h4>
+        <table className="guide-table">
+          <thead><tr><th>Box</th><th>What it means</th><th>What to look for</th></tr></thead>
+          <tbody>
+            <tr><td style={{ color: QUAD.Leading.ink }}><b>Leading</b> (top right)</td><td>Ahead of the market and still pulling away.</td><td>The current leaders. Strong stocks usually come from here.</td></tr>
+            <tr><td style={{ color: QUAD.Weakening.ink }}><b>Weakening</b> (bottom right)</td><td>Still ahead, but the lead is shrinking.</td><td>A warning to watch, not to panic. Strong sectors often dip in here and turn back up into Leading.</td></tr>
+            <tr><td style={{ color: QUAD.Lagging.ink }}><b>Lagging</b> (bottom left)</td><td>Behind the market and falling further behind.</td><td>Usually the place to avoid new buying.</td></tr>
+            <tr><td style={{ color: QUAD.Improving.ink }}><b>Improving</b> (top left)</td><td>Still behind, but catching up.</td><td>The early-warning box: tomorrow's leaders often pass through here first. Many also fail and fall back.</td></tr>
+          </tbody>
+        </table>
+
+        <h4>Reading the tails</h4>
+        <ul>
+          <li><b>The big dot is now</b>; the small dots are the previous weeks or months, oldest faintest. The newest dot moves until the week or month closes.</li>
+          <li><b>Direction matters more than position.</b> A tail pointing up and to the right (towards Leading) is the healthiest shape, wherever it sits. A tail pointing down and to the left is the weakest.</li>
+          <li><b>Long tail = big, fast change</b> in relative strength. A short, bunched-up tail means little is changing.</li>
+          <li><b>Distance from the centre = how strong.</b> A dot far out to the right is a strong leader; one hugging the centre is close to the market's pace.</li>
+          <li><b>Smooth curves are more trustworthy than zig-zags.</b> A tail that keeps flipping direction means no clear trend.</li>
+        </ul>
+
+        <h4>Four patterns worth knowing</h4>
+        <div className="guide-patterns">
+          <figure><PatternSketch label="Tail moving from Improving into Leading" path="M18,40 C30,22 45,14 62,16 C75,17 85,19 94,16" /><figcaption><b>Entering Leading.</b> Crossing from Improving into Leading: a new leader may be emerging. Stronger if it holds for a few periods.</figcaption></figure>
+          <figure><PatternSketch label="Tail rolling over from Leading into Weakening" path="M70,30 C85,12 100,16 104,30 C107,40 104,52 98,60" /><figcaption><b>Rolling over.</b> Leading curling down into Weakening: the lead is fading. Time to watch closely.</figcaption></figure>
+          <figure><PatternSketch label="Tail hooking back up from Weakening into Leading" path="M66,18 C80,26 92,46 98,56 C104,62 110,50 106,30" /><figcaption><b>Hook back up.</b> A dip into Weakening that turns back up without reaching the left side: the uptrend is resuming. Common in strong sectors.</figcaption></figure>
+          <figure><PatternSketch label="Tail turning up from Lagging into Improving" path="M48,80 C32,74 22,62 26,50 C30,40 38,34 50,30" /><figcaption><b>Turning up from Lagging.</b> A first sign of recovery. Many of these fail, so wait for it to keep going.</figcaption></figure>
+        </div>
+
+        <h4>Weekly or monthly?</h4>
+        <ul>
+          <li><b>Monthly</b> is the big picture: slow, steady rotations that play out over many months. Use it to decide which sectors deserve attention at all.</li>
+          <li><b>Weekly</b> is the medium term: it shows turns sooner but changes its mind more often. Use it for timing within the sectors the monthly view likes.</li>
+          <li>When both agree (for example, Leading on monthly and heading up-right on weekly), the picture is clearer. When they disagree, the weekly move is often just a short pause inside the monthly trend.</li>
+        </ul>
+
+        <h4>A simple routine</h4>
+        <ol>
+          <li>Switch to <b>Monthly</b>. Note the sectors right of centre, or in Improving and heading right.</li>
+          <li>Switch to <b>Weekly</b>. Of those, prefer the ones whose tails point up and to the right.</li>
+          <li>Check them in the ranking table above, then use "Strong stocks" to find the leading stocks inside them.</li>
+        </ol>
+
+        <h4>Common mistakes</h4>
+        <ul>
+          <li><b>Relative is not absolute.</b> In a falling market, a Leading sector can still lose money; it is just losing less than Nifty. Always check the sector's own price trend too.</li>
+          <li><b>It is not a buy or sell signal.</b> RRG helps you decide where to look. Its inventor calls it an idea generator, not a trading system.</li>
+          <li><b>Rotation is not always clockwise.</b> Sectors can stall, hook back, or skip a box. Do not assume the next box is guaranteed.</li>
+          <li><b>Do not overreact to the newest dot.</b> It is the week or month so far and can change before it closes.</li>
+        </ul>
+
+        <h4>Watch and read more</h4>
+        <ul>
+          <li><a href="https://youtu.be/AEKLNkFi8mQ" target="_blank" rel="noreferrer">Strike Money: Sector Analysis with Relative Rotation Graphs, the ultimate guide for investors</a> (YouTube)</li>
+          <li><a href="https://www.youtube.com/watch?v=3uoRGj9ogl4" target="_blank" rel="noreferrer">Strike Money: RRG demo</a> (YouTube)</li>
+          <li><a href="https://www.youtube.com/@Strike-money" target="_blank" rel="noreferrer">Strike Money's YouTube channel</a>, for their other RRG videos and webinars with RRG Research</li>
+          <li><a href="https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-types/relative-rotation-graphs-rrg-charts" target="_blank" rel="noreferrer">StockCharts ChartSchool: Relative Rotation Graphs</a>, the reference written with the inventor, Julius de Kempenaer</li>
+        </ul>
+        <p className="faint">Strike and StockCharts use the official RRG formulas, which are not public. This chart uses a close approximation, so their numbers and tail shapes will differ a little from this one; the quadrants usually agree.</p>
+      </div>
+    </details>
   );
 }
 
@@ -548,11 +694,13 @@ function Method({ d, drill }) {
         </ul>
         <h4>Relative rotation graph</h4>
         <ul>
-          <li>Weekly closes (the last trading day of each week; the newest week is the week so far). RS = the index divided by the benchmark (Nifty 50 or Nifty 500).</li>
-          <li>RS-Ratio = 100 × EMA of RS over {d.rrg?.cfg?.fast ?? 6} weeks ÷ EMA of RS over {d.rrg?.cfg?.slow ?? 20} weeks. Above 100 means relative strength is in an uptrend.</li>
-          <li>RS-Momentum = 100 × RS-Ratio ÷ its own {d.rrg?.cfg?.signal ?? 6}-week EMA. Above 100 means RS-Ratio is rising.</li>
+          <li>Weekly view: closes on the last trading day of each week. Monthly view: closes on the last trading day of each month, from about {d.rrg?.cfg?.monthly_years ?? 6} years of history. The newest point is the week or month so far.</li>
+          <li>RS = the index divided by the benchmark (Nifty 50 or Nifty 500), smoothed with an EMA over {d.rrg?.cfg?.W?.pre ?? 3} weeks (weekly) or {d.rrg?.cfg?.M?.pre ?? 2} months (monthly) to take out noise.</li>
+          <li>RS-Ratio = 100 × EMA of RS over {d.rrg?.cfg?.W?.fast ?? 6} periods ÷ EMA of RS over {d.rrg?.cfg?.W?.slow ?? 20} periods (weekly), or {d.rrg?.cfg?.M?.fast ?? 4} and {d.rrg?.cfg?.M?.slow ?? 12} months (monthly). Above 100 means relative strength is in an uptrend.</li>
+          <li>RS-Momentum = 100 × RS-Ratio ÷ its own EMA over {d.rrg?.cfg?.W?.signal ?? 6} weeks or {d.rrg?.cfg?.M?.signal ?? 4} months. Above 100 means RS-Ratio is rising.</li>
+          <li>Tails are drawn as smooth curves through the weekly or monthly points; the points themselves are the calculated values.</li>
           <li>The original RRG formulas (Julius de Kempenaer) are not published, so this is an approximation built the same way. Quadrants and direction agree with commercial RRG charts in most cases, but the numbers will not match them exactly.</li>
-          <li>It always shows the major sector and thematic indices, whatever the filters at the top of the page.</li>
+          <li>It always shows the major sector and thematic indices, whatever the filters at the top of the page. An index with too little history for a view is listed under the chart instead of plotted.</li>
         </ul>
         <h4>Strong stocks (the Abu Abdullah screener, same defaults)</h4>
         <ul>

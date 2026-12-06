@@ -53,13 +53,18 @@ SECTOR_CFG = {
     "workers": 5,               # parallel downloads from niftyindices.com
 }
 
-# Relative rotation graph, weekly closes. RS = index / benchmark.
+# Relative rotation graph on weekly or monthly closes. RS = index / benchmark, lightly smoothed first.
 #   RS-Ratio    = 100 x EMA(RS, fast) / EMA(RS, slow)            above 100: beating the benchmark (trend)
 #   RS-Momentum = 100 x RS-Ratio / EMA(RS-Ratio, signal)          above 100: RS-Ratio is rising
-# Tested on NSE sector data: with 6/20/6 weeks about 83% of weekly steps turn clockwise, as RRG tails
-# should; the textbook z-score version zig-zags (average turn of 110 degrees a week, i.e. noise).
-RRG_CFG = {"fast": 6, "slow": 20, "signal": 6, "tail": 12, "min_weeks": 40,
-           "benchmarks": ["Nifty 50", "Nifty 500"]}
+# Tested on NSE sector data (weekly): 6/20/6 alone turns tails by 43 degrees a week on average; smoothing RS
+# over 3 weeks first brings that to 32 degrees with every index in the same quadrant. The textbook z-score
+# version zig-zags (110 degrees a week, i.e. noise). Monthly uses shorter spans so that 6 years of data suffice.
+RRG_CFG = {
+    "W": {"fast": 6, "slow": 20, "signal": 6, "pre": 3, "tail": 12, "min_bars": 40, "label": "week"},
+    "M": {"fast": 4, "slow": 12, "signal": 4, "pre": 2, "tail": 12, "min_bars": 30, "label": "month"},
+    "benchmarks": ["Nifty 50", "Nifty 500"],
+    "monthly_years": 6,          # history fetched for the monthly view
+}
 
 # ---------------------------------------------------------------- the index list
 _S = "/indices/equity/sectoral-indices/"
@@ -524,31 +529,37 @@ def rotation_notes(hist: pd.DataFrame, cfg: dict = SECTOR_CFG) -> list[str]:
 
 
 # ---------------------------------------------------------------- relative rotation graph
-def weekly_close(df: pd.DataFrame) -> pd.Series:
-    """Close on the last trading day of each week, keyed by the week (Sat-Fri)."""
+def period_close(df: pd.DataFrame, freq: str) -> pd.Series:
+    """Close on the last trading day of each week (freq 'W', Sat-Fri) or month ('M'), keyed by the period."""
     c = df["close"].dropna()
-    return c.groupby(c.index.to_period("W-FRI")).last()
+    return c.groupby(c.index.to_period("W-FRI" if freq == "W" else "M")).last()
 
 
-def rrg(data: dict, bench: str, names: list[str], cfg: dict = RRG_CFG) -> dict:
-    """Weekly RS-Ratio / RS-Momentum of each index in `names` against `bench`, last cfg['tail'] weeks.
-    Returns {"weeks": [last trading day of each week], "series": [{"name", "group", "x": [...], "y": [...]}]}."""
+def rrg(data: dict, bench: str, names: list[str], freq: str = "W", cfg: dict = RRG_CFG) -> dict:
+    """RS-Ratio / RS-Momentum of each index in `names` against `bench`, last cfg[freq]['tail'] periods.
+    Returns {"dates": [last trading day of each period], "series": [{"name", "group", "x", "y"}], "short": [names
+    with too little history]}."""
+    c = cfg[freq]
     if bench not in data:
-        return {"weeks": [], "series": []}
-    b = weekly_close(data[bench])
-    last_day = data[bench]["close"].dropna().groupby(lambda d: d.to_period("W-FRI")).apply(lambda s: s.index.max())
-    weeks = b.index[-cfg["tail"]:]
-    out = []
+        return {"dates": [], "series": [], "short": []}
+    b = period_close(data[bench], freq)
+    bc = data[bench]["close"].dropna()
+    last_day = pd.Series(bc.index, index=bc.index).groupby(bc.index.to_period("W-FRI" if freq == "W" else "M")).max()
+    periods = b.index[-c["tail"]:]
+    out, short = [], []
     for name in names:
         if name == bench or name not in data:
             continue
-        rs = (weekly_close(data[name]) / b).dropna()
-        if len(rs) < cfg["min_weeks"]:
+        rs = (period_close(data[name], freq) / b).dropna()
+        if len(rs) < c["min_bars"] or rs.index[-1] != b.index[-1]:
+            short.append(name)
             continue
-        ratio = 100 * rs.ewm(span=cfg["fast"], adjust=False).mean() / rs.ewm(span=cfg["slow"], adjust=False).mean()
-        mom = 100 * ratio / ratio.ewm(span=cfg["signal"], adjust=False).mean()
-        x, y = ratio.reindex(weeks), mom.reindex(weeks)
+        if c["pre"] > 1:
+            rs = rs.ewm(span=c["pre"], adjust=False).mean()
+        ratio = 100 * rs.ewm(span=c["fast"], adjust=False).mean() / rs.ewm(span=c["slow"], adjust=False).mean()
+        mom = 100 * ratio / ratio.ewm(span=c["signal"], adjust=False).mean()
+        x, y = ratio.reindex(periods), mom.reindex(periods)
         out.append({"name": name, "group": GROUP.get(name, ""),
                     "x": [None if pd.isna(v) else round(float(v), 3) for v in x],
                     "y": [None if pd.isna(v) else round(float(v), 3) for v in y]})
-    return {"weeks": [last_day[w] for w in weeks], "series": out}
+    return {"dates": [last_day[p] for p in periods], "series": out, "short": short}

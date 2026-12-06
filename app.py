@@ -484,6 +484,15 @@ def cached_index_prices(names: tuple, start: date, end: date) -> tuple[dict, dic
     return sectors.fetch_all(list(names), start, end, cached_mapping())
 
 
+@st.cache_data(ttl=24 * 60 * 60, show_spinner="Fetching about 6 years of index history for the monthly "
+                                               "rotation graph (first time each day can take a minute or two)…")
+def cached_older_prices(names: tuple, start: date, end: date) -> tuple[dict, dict]:
+    """Older index history for the monthly RRG. It does not change, so it is kept for a day."""
+    if OFFLINE_DIR:
+        return cached_index_prices(names, start, end)
+    return sectors.fetch_all(list(names), start, end, cached_mapping())
+
+
 @st.cache_data(ttl=24 * 60 * 60, show_spinner=False)
 def cached_constituents(name: str, page: str) -> tuple[pd.DataFrame, str]:
     if OFFLINE_DIR:
@@ -593,6 +602,39 @@ def _catalog() -> tuple[list, dict]:
     return sectors.CATALOG + [tuple(x) for x in discovery["new"]], discovery
 
 
+def rrg_block(data: dict, names: list, freq: str) -> dict:
+    """RRG data for both benchmarks, in the shape the page draws."""
+    out = {"cfg": sectors.RRG_CFG, "freq": freq, "bench": {}}
+    for b in sectors.RRG_CFG["benchmarks"]:
+        r = sectors.rrg(data, b, names, freq)
+        if r["series"]:
+            out["bench"][b] = {"dates": [_j(w) for w in r["dates"]], "series": r["series"], "short": r["short"]}
+    return out
+
+
+def rrg_monthly_payload() -> dict:
+    """Monthly RRG: needs about 6 years of index history; the recent part is the Sector page's own download."""
+    catalog, _ = _catalog()
+    major = tuple(n for n, _, _ in catalog if n in sectors.MAJOR)
+    names = [n for n in major if sectors.GROUP.get(n) != "Benchmark"]
+    data_end = last_complete_session_date()
+    recent_start = data_end - timedelta(days=sectors.SECTOR_CFG["history_days"])
+    recent, _ = cached_index_prices(major, recent_start, data_end)
+    older, _ = cached_older_prices(tuple(names + sectors.RRG_CFG["benchmarks"]),
+                                   data_end - timedelta(days=365 * sectors.RRG_CFG["monthly_years"]),
+                                   recent_start - timedelta(days=1))
+    data = {}
+    for n in set(recent) | set(older):
+        parts = [d for d in (older.get(n), recent.get(n)) if d is not None and len(d)]
+        df = pd.concat(parts).sort_index()
+        data[n] = df[~df.index.duplicated(keep="last")]
+    out = rrg_block(data, names, "M")
+    if not out["bench"]:
+        return {"ok": False, "error": "The benchmark's monthly history did not load, so the monthly view is not "
+                                      "available right now. Try again later or use the weekly view."}
+    return {"ok": True, **out, "asOf": _j(max(df.index.max() for df in data.values()))}
+
+
 def sector_payload(groups: list, weeks: int, basis: str, days_3m: int, scope: str = "major") -> dict:
     catalog, discovery = _catalog()
     if scope == "major":                       # the default: major indices only (sectors.MAJOR)
@@ -615,11 +657,7 @@ def sector_payload(groups: list, weeks: int, basis: str, days_3m: int, scope: st
     }
     # relative rotation graph: always the major sector/thematic indices, whatever the filters above
     rrg_names = [n for n in sectors.MAJOR if sectors.GROUP.get(n) != "Benchmark"]
-    rrg = {"cfg": sectors.RRG_CFG, "bench": {}}
-    for b in sectors.RRG_CFG["benchmarks"]:
-        r = sectors.rrg(data, b, rrg_names)
-        if r["series"]:
-            rrg["bench"][b] = {"weeks": [_j(w) for w in r["weeks"]], "series": r["series"]}
+    rrg = rrg_block(data, rrg_names, "W")
     data = {n: d for n, d in data.items() if n in names}
     if not data:
         return {"ok": False, "error": "No index could be loaded from niftyindices.com. The data status list below "
@@ -733,14 +771,16 @@ def _handle(request: dict, page_objects: dict) -> None:
         st.switch_page(page_objects[request.get("page", "breadth")])
     if kind == "refresh":
         st.cache_data.clear()
-        for k in ("breadth", "sectors", "drill"):
+        for k in ("breadth", "sectors", "drill", "rrgm"):
             st.session_state.pop(k, None)
         st.rerun()
     note = st.empty()
     note.info({"breadth": "Working out market breadth. The first load of the day downloads about 500 stock "
                           "histories and can take a minute or two.",
                "sectors": "Ranking the sector and thematic indices. The first load can take about a minute.",
-               "drill": "Screening the stocks of the chosen indices with the RS rules."}.get(kind, "Working…"))
+               "drill": "Screening the stocks of the chosen indices with the RS rules.",
+               "rrgm": "Building the monthly rotation graph. The first time each day it downloads about 6 years "
+                       "of index history, which can take a minute or two."}.get(kind, "Working…"))
     try:
         if kind == "breadth":
             out = breadth_payload(int(request.get("window", 90)), request.get("dtMode", "latch"),
@@ -756,6 +796,8 @@ def _handle(request: dict, page_objects: dict) -> None:
                  "use_ema": bool(request.get("use_ema", True)), "cr": float(request.get("cr", 75)),
                  "mr": float(request.get("mr", 5))}
             out = drill_payload(list(request.get("indices", []))[:80], p, bool(request.get("noLenders", True)))
+        elif kind == "rrgm":
+            out = rrg_monthly_payload()
         else:
             out = {"ok": False, "error": f"Unknown request '{kind}'."}
     except Exception as e:  # noqa: BLE001
@@ -772,6 +814,7 @@ def render(page: str, page_objects: dict) -> None:
         st.stop()
     request = dashboard(page=page, defaults=DEFAULTS, breadth=st.session_state.get("breadth"),
                         sectors=st.session_state.get("sectors"), drill=st.session_state.get("drill"),
+                        rrgm=st.session_state.get("rrgm"),
                         key=f"dash_{page}", default=None)
     if request and request.get("nonce") and request["nonce"] != st.session_state.get("last_nonce"):
         st.session_state["last_nonce"] = request["nonce"]
