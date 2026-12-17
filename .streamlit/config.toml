@@ -1,0 +1,7 @@
+# Streamlit's own colours, matched to the dashboard (forest green and gold) so the page around it blends in.
+[theme]
+base = "light"
+primaryColor = "#1b5e45"
+backgroundColor = "#f2f5f1"
+secondaryBackgroundColor = "#e5ece7"
+textColor = "#12231c"
