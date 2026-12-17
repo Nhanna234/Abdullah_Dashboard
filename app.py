@@ -44,6 +44,7 @@ import streamlit.components.v1 as components
 import lender_filter
 import rs_leaders
 import sectors
+import pre_built_indexes as pbi
 
 # Streamlit Cloud reruns app.py after each GitHub update but keeps helper files it already loaded in
 # memory. Reload a helper whenever its file has changed, so app.py never runs against an old copy.
@@ -595,6 +596,44 @@ def breadth_payload(window_days: int, dt_mode: str, use_breadth: bool) -> dict:
             "rendered": datetime.now(IST).strftime("%d %b %Y, %H:%M IST")}
 
 
+# ---- Pre-built indexes: StockScans baskets (pre_built_indexes.py), prices from Yahoo Finance.
+#      The cache key includes the cut-off date, so a new day's prices are fetched after 16:30 IST.
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def cached_prebuilt_prices(symbols: tuple, asof: str) -> pd.DataFrame:
+    end = pd.Timestamp(asof) + pd.Timedelta(days=1)
+    start = pd.Timestamp(asof) - pd.DateOffset(months=13)
+    return pbi.fetch_prices(list(symbols), start, end)
+
+
+def prebuilt_payload() -> dict:
+    asof = pbi.cutoff_for(pd.Timestamp(datetime.now(IST)))
+    asof_s = asof.strftime("%Y-%m-%d")
+    symbols = tuple(pbi.all_symbols())
+    try:
+        prices = cached_prebuilt_prices(symbols, asof_s)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"Could not load Yahoo Finance prices: {e}"}
+    if prices.empty:
+        return {"ok": False, "error": "Yahoo Finance returned no prices for these stocks."}
+    periods = list(pbi.PERIODS)
+    table = pbi.index_returns(prices, asof)
+    per_stock = pbi.stock_returns(prices, asof)
+    rows = [_rec({"index": r["index"], "stocks": r["stocks"],
+                  **{p: r[p] for p in periods}, **{f"{p}_n": r[f"{p}_n"] for p in periods}})
+            for r in table.to_dict("records")]
+    constituents = {}
+    for name, stocks in pbi.INDEXES.items():
+        items = []
+        for s in stocks:
+            got = per_stock.loc[s] if s in per_stock.index else None
+            items.append(_rec({"symbol": s, **{p: (None if got is None else got[p]) for p in periods}}))
+        constituents[name] = items
+    missing = [s for s in pbi.all_symbols() if s not in per_stock.index]
+    return {"ok": True, "asOf": asof_s, "periods": periods, "rows": rows, "constituents": constituents,
+            "missing": missing, "priceOnly": pbi.PRICE_ONLY,
+            "rendered": datetime.now(IST).strftime("%d %b %Y, %H:%M IST")}
+
+
 def _catalog() -> tuple[list, dict]:
     discovery = cached_discovery()
     for n, g, _ in discovery["new"]:
@@ -771,7 +810,7 @@ def _handle(request: dict, page_objects: dict) -> None:
         st.switch_page(page_objects[request.get("page", "breadth")])
     if kind == "refresh":
         st.cache_data.clear()
-        for k in ("breadth", "sectors", "drill", "rrgm"):
+        for k in ("breadth", "sectors", "drill", "rrgm", "prebuilt"):
             st.session_state.pop(k, None)
         st.rerun()
     note = st.empty()
@@ -779,6 +818,7 @@ def _handle(request: dict, page_objects: dict) -> None:
                           "histories and can take a minute or two.",
                "sectors": "Ranking the sector and thematic indices. The first load can take about a minute.",
                "drill": "Screening the stocks of the chosen indices with the RS rules.",
+               "prebuilt": "Downloading Yahoo Finance prices for the pre-built index stocks. The first load of the day can take a minute or two.",
                "rrgm": "Building the monthly rotation graph. The first time each day it downloads about 6 years "
                        "of index history, which can take a minute or two."}.get(kind, "Working…"))
     try:
@@ -798,6 +838,8 @@ def _handle(request: dict, page_objects: dict) -> None:
             out = drill_payload(list(request.get("indices", []))[:80], p, bool(request.get("noLenders", True)))
         elif kind == "rrgm":
             out = rrg_monthly_payload()
+        elif kind == "prebuilt":
+            out = prebuilt_payload()
         else:
             out = {"ok": False, "error": f"Unknown request '{kind}'."}
     except Exception as e:  # noqa: BLE001
@@ -814,7 +856,7 @@ def render(page: str, page_objects: dict) -> None:
         st.stop()
     request = dashboard(page=page, defaults=DEFAULTS, breadth=st.session_state.get("breadth"),
                         sectors=st.session_state.get("sectors"), drill=st.session_state.get("drill"),
-                        rrgm=st.session_state.get("rrgm"),
+                        rrgm=st.session_state.get("rrgm"), prebuilt=st.session_state.get("prebuilt"),
                         key=f"dash_{page}", default=None)
     if request and request.get("nonce") and request["nonce"] != st.session_state.get("last_nonce"):
         st.session_state["last_nonce"] = request["nonce"]
@@ -829,9 +871,14 @@ def page_sectors() -> None:
     render("sectors", PAGE_OBJECTS)
 
 
+def page_prebuilt() -> None:
+    render("prebuilt", PAGE_OBJECTS)
+
+
 _default = os.environ.get("BREADTH_DEFAULT_PAGE", "breadth")   # only used for offline testing
 PAGE_OBJECTS = {
     "breadth": st.Page(page_breadth, title="Market breadth", url_path="breadth", default=_default == "breadth"),
     "sectors": st.Page(page_sectors, title="Sector rotation", url_path="sectors", default=_default == "sectors"),
+    "prebuilt": st.Page(page_prebuilt, title="Pre-built indexes", url_path="prebuilt", default=_default == "prebuilt"),
 }
 st.navigation(list(PAGE_OBJECTS.values()), position="hidden").run()

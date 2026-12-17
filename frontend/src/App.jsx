@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { connect, embedded, sendValue, setFrameHeight } from "./streamlit";
 import Breadth from "./Breadth.jsx";
 import Sectors from "./Sectors.jsx";
+import PreBuilt from "./PreBuilt.jsx";
 import { day } from "./ui.jsx";
 
 const newNonce = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -54,7 +55,7 @@ export default function App() {
 
   if (!args) return <div className="app" ref={rootRef}><p className="working">Loading the dashboard</p></div>;
   const page = args.page || "breadth";
-  const asOf = page === "sectors" ? args.sectors?.asOf : args.breadth?.asOf;
+  const asOf = page === "sectors" ? args.sectors?.asOf : page === "prebuilt" ? args.prebuilt?.asOf : args.breadth?.asOf;
 
   return (
     <div className="app" ref={rootRef}>
@@ -67,6 +68,9 @@ export default function App() {
           <button type="button" aria-current={page === "sectors" ? "page" : undefined} onClick={() => page !== "sectors" && ask("goto", { page: "sectors" })}>
             Sector rotation
           </button>
+          <button type="button" aria-current={page === "prebuilt" ? "page" : undefined} onClick={() => page !== "prebuilt" && ask("goto", { page: "prebuilt" })}>
+            Pre-built indexes
+          </button>
         </nav>
         <div className="masthead-right">
           {asOf && <span>Closing prices of {day(asOf)}</span>}
@@ -75,7 +79,9 @@ export default function App() {
           </button>
         </div>
       </header>
-      {page === "sectors" ? (
+      {page === "prebuilt" ? (
+        <PreBuilt args={args} ask={ask} pending={pending} />
+      ) : page === "sectors" ? (
         <Sectors args={args} ask={ask} pending={pending} />
       ) : (
         <Breadth args={args} ask={ask} pending={pending} />
