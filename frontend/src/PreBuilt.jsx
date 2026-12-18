@@ -23,7 +23,7 @@ export default function PreBuilt({ args, ask, pending }) {
   const busy = Boolean(pending.prebuilt);
   const [open, setOpen] = useState({});
   const [q, setQ] = useState("");
-  const { apply, th } = useSort("12M", "desc");
+  const { apply, th } = useSort("3M", "desc");   // default: strongest 3-month return first
 
   useEffect(() => {
     if (!d && !busy) ask("prebuilt", {});
@@ -50,7 +50,7 @@ export default function PreBuilt({ args, ask, pending }) {
     downloadCSV(`pre_built_indexes_${d.asOf}.csv`,
       ["Index", "Stocks", ...periods.map((p) => `${p} return %`), ...periods.map((p) => `${p} stocks with data`)],
       d.rows.map((r) => [r.index, r.stocks, ...periods.map((p) => r[p]), ...periods.map((p) => r[`${p}_n`])]));
-  const best = [...d.rows].filter((r) => r["1M"] != null).sort((a, b) => b["1M"] - a["1M"]).slice(0, 3);
+  const best = [...d.rows].filter((r) => r["3M"] != null).sort((a, b) => b["3M"] - a["3M"]).slice(0, 5);
   const needle = q.trim().toLowerCase();
 
   return (
@@ -65,15 +65,15 @@ export default function PreBuilt({ args, ask, pending }) {
           </p>
         </div>
         {best.length > 0 && (
-          <ol className="pb-best" aria-label="Strongest baskets over 1 month">
+          <ol className="pb-best" aria-label="Top 5 baskets by 3-month return">
             {best.map((r, i) => (
               <li key={r.index}>
                 <span className="pb-best-rank">{i + 1}</span>
                 <span className="pb-best-name">{r.index}</span>
-                <span className="ret" style={retStyle(r["1M"], 15)}>{pctPts(r["1M"])}</span>
+                <span className="ret" style={retStyle(r["3M"], 15)}>{pctPts(r["3M"])}</span>
               </li>
             ))}
-            <li className="pb-best-cap">Strongest over 1 month</li>
+            <li className="pb-best-cap">Top 5 by 3-month return</li>
           </ol>
         )}
       </section>
