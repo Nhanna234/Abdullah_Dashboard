@@ -165,29 +165,45 @@ function BreadthBody({ d }) {
         </div>
       </section>
 
-      {hasCross && (
-        <section className="section">
-          <div className="panel">
-            <div className="section-head" style={{ marginBottom: 4 }}>
-              <h3>Nifty 500 stocks with their {cfg.cross_fast}-day EMA above their {cfg.cross_slow}-day EMA</h3>
-              <span className="section-note">
-                <b style={{ color: "var(--ink)" }}>{num(last.ema_above, 0)} of {num(last.ema_n, 0)}</b> ({num(last.ema_pct, 1)}%) on {day(d.asOf)}
-                {crossBack?.ema_above != null && `, ${signed(last.ema_above - crossBack.ema_above)} in ${cfg.breadth_delta_n} sessions`}
-              </span>
+      {hasCross && (() => {
+        // at least a year of the line, with its 50-session simple average (both from Python)
+        const h = d.crossHist?.length ? d.crossHist : rows;
+        const hl = h[h.length - 1];
+        const sma = hl?.ema_sma;
+        return (
+          <section className="section">
+            <div className="panel">
+              <div className="section-head" style={{ marginBottom: 4 }}>
+                <h3>Nifty 500 stocks with their {cfg.cross_fast}-day EMA above their {cfg.cross_slow}-day EMA</h3>
+                <span className="section-note">
+                  <b style={{ color: "var(--ink)" }}>{num(last.ema_above, 0)} of {num(last.ema_n, 0)}</b> ({num(last.ema_pct, 1)}%) on {day(d.asOf)}
+                  {crossBack?.ema_above != null && `, ${signed(last.ema_above - crossBack.ema_above)} in ${cfg.breadth_delta_n} sessions`}
+                  {sma != null && <>. Its {cfg.cross_sma}-day average is {num(sma, 1)}%, so the line is <b style={{ color: hl.ema_pct >= sma ? "var(--up)" : "var(--down)" }}>{hl.ema_pct >= sma ? "above" : "below"}</b> it</>}
+                </span>
+              </div>
+              <p className="section-note" style={{ marginBottom: 8 }}>
+                The longer-term trend under the surface: a stock whose {cfg.cross_fast} EMA is above its {cfg.cross_slow} EMA is in a medium-term uptrend.
+                The gold line is the {cfg.cross_sma}-day simple average of the green line: green above gold means participation is improving, below means it is fading. The dashed line marks half the index.
+              </p>
+              <LineChart
+                dates={h.map((r) => r.date)} height={240} yFormat={(v) => `${num(v, 0)}%`}
+                series={[
+                  { name: `${cfg.cross_fast} EMA above ${cfg.cross_slow} EMA`, values: h.map((r) => r.ema_pct), color: "#0e6b3a", width: 2 },
+                  { name: `${cfg.cross_sma}-day average`, values: h.map((r) => r.ema_sma ?? null), color: "#c9a13a", width: 2 },
+                ]}
+                bands={[{ label: "lower", from: 0, to: 50, color: "rgba(236,122,104,.07)" }, { label: "upper", from: 50, to: 100, color: "rgba(93,190,126,.08)" }]}
+                refLines={[50]}
+                extra={(i) => h[i].ema_above == null ? null : <div>{num(h[i].ema_above, 0)} of {num(h[i].ema_n, 0)} stocks</div>}
+              />
+              <div className="legend">
+                <span><i className="line-key" style={{ borderColor: "#0e6b3a" }} />% of stocks with {cfg.cross_fast} EMA above {cfg.cross_slow} EMA</span>
+                <span><i className="line-key" style={{ borderColor: "#c9a13a" }} />{cfg.cross_sma}-day simple average</span>
+                <span>{day(h[0]?.date)} to {day(hl?.date)}</span>
+              </div>
             </div>
-            <p className="section-note" style={{ marginBottom: 8 }}>
-              The longer-term trend under the surface: a stock whose {cfg.cross_fast} EMA is above its {cfg.cross_slow} EMA is in a medium-term uptrend. The dashed line marks half the index.
-            </p>
-            <LineChart
-              dates={dates} height={200} yFormat={(v) => `${num(v, 0)}%`}
-              series={[{ name: `${cfg.cross_fast} EMA above ${cfg.cross_slow} EMA`, values: rows.map((r) => r.ema_pct), color: "#0e6b3a", width: 2.2 }]}
-              bands={[{ label: "lower", from: 0, to: 50, color: "rgba(236,122,104,.07)" }, { label: "upper", from: 50, to: 100, color: "rgba(93,190,126,.08)" }]}
-              refLines={[50]}
-              extra={(i) => rows[i].ema_above == null ? null : <div>{num(rows[i].ema_above, 0)} of {num(rows[i].ema_n, 0)} stocks</div>}
-            />
-          </div>
-        </section>
-      )}
+          </section>
+        );
+      })()}
 
       <section className="section grid-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 380px), 1fr))" }}>
         {KEYS.map(([k, name]) => (
