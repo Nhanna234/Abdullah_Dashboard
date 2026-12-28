@@ -142,9 +142,15 @@ export function LineChart({ dates, series, height = 180, yFormat = (v) => num(v,
           {strip && strip.map((s, i) => (
             <rect key={i} x={x(i) - iw / dates.length / 2} width={iw / dates.length + 0.6} y={top + ih + 4} height={6} fill={STATE[s]?.hex || "#ddd"} />
           ))}
-          {mt.map(([i, lab], t) => (t === 0 || x(i) - x(mt[t - 1][0]) > 34) && (
-            <text key={t} x={x(i)} y={H - 3}>{lab}</text>
-          ))}
+          {(() => {
+            // month labels, skipping any that would sit closer than 52px to the last one drawn
+            let lastX = -Infinity;
+            return mt.map(([i, lab], t) => {
+              if (x(i) - lastX < 52) return null;
+              lastX = x(i);
+              return <text key={t} x={x(i)} y={H - 3}>{lab}</text>;
+            });
+          })()}
           {hoverX}
         </svg>
       )}

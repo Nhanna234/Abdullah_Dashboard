@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CHECK, POSTURE, STATE, Field, Pill, Toggle, day, downloadCSV, num, pctPts, signed } from "./ui.jsx";
+import { CHECK, POSTURE, STATE, Field, Pill, Seg, Toggle, day, downloadCSV, num, pctPts, signed } from "./ui.jsx";
 import { LineChart, Ribbon, ScoreBars, Spark } from "./charts.jsx";
 
 const KEYS = [
@@ -51,6 +51,7 @@ export default function Breadth({ args, ask, pending }) {
 }
 
 function BreadthBody({ d }) {
+  const [crossYears, setCrossYears] = useState(1);   // span of the 50 EMA > 200 EMA chart
   const rows = d.rows;
   const last = rows[rows.length - 1];
   const cfg = d.cfg;
@@ -166,8 +167,12 @@ function BreadthBody({ d }) {
       </section>
 
       {hasCross && (() => {
-        // at least a year of the line, with its 50-session simple average (both from Python)
-        const h = d.crossHist?.length ? d.crossHist : rows;
+        // the line and its 50-session simple average (from Python, up to 3 years), cut to the chosen span
+        const all = d.crossHist?.length ? d.crossHist : rows;
+        const from = new Date(all[all.length - 1].date);
+        from.setFullYear(from.getFullYear() - crossYears);
+        const fromIso = from.toISOString().slice(0, 10);
+        const h = all.filter((r) => r.date > fromIso);
         const hl = h[h.length - 1];
         const sma = hl?.ema_sma;
         return (
@@ -180,6 +185,9 @@ function BreadthBody({ d }) {
                   {crossBack?.ema_above != null && `, ${signed(last.ema_above - crossBack.ema_above)} in ${cfg.breadth_delta_n} sessions`}
                   {sma != null && <>. Its {cfg.cross_sma}-day average is {num(sma, 1)}%, so the line is <b style={{ color: hl.ema_pct >= sma ? "var(--up)" : "var(--down)" }}>{hl.ema_pct >= sma ? "above" : "below"}</b> it</>}
                 </span>
+              </div>
+              <div className="controls" style={{ margin: "6px 0 8px" }}>
+                <Field label="Show"><Seg label="Chart span" value={crossYears} onChange={setCrossYears} options={[[1, "1 year"], [2, "2 years"], [3, "3 years"]]} /></Field>
               </div>
               <p className="section-note" style={{ marginBottom: 8 }}>
                 The longer-term trend under the surface: a stock whose {cfg.cross_fast} EMA is above its {cfg.cross_slow} EMA is in a medium-term uptrend.

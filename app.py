@@ -71,7 +71,8 @@ CFG = {
     "dma": 50,                 # stock-level moving average for breadth (simple MA)
     "cross_fast": 50,          # stock-level trend: count of Nifty 500 stocks whose 50-day EMA ...
     "cross_slow": 200,         # ... is above their 200-day EMA
-    "cross_hist_days": 365,    # its chart always shows at least this many calendar days
+    "cross_hist_days": 365,    # its chart opens on 1 year ...
+    "cross_hist_max": 3 * 365, # ... and can show up to 3 years (1 / 2 / 3 year switch on the page)
     "cross_sma": 50,           # with a simple moving average of the line over this many sessions
     "breadth_zones": [         # (lower bound %, label) — checked top-down
         (80, "Overheated"), (60, "Healthy"), (40, "Neutral"), (20, "Weak"), (0, "Washed-out")],
@@ -562,8 +563,9 @@ DT_MODES = {"latch": f"Fresh 3-month low within the last {CFG['latch']} sessions
 def breadth_payload(window_days: int, dt_mode: str, use_breadth: bool) -> dict:
     data_end = last_complete_session_date()
     idx_start = data_end - timedelta(days=window_days + 420)   # EMA warm-up + 3M low + window
-    # stock history: about 2 years before the window, so each stock's 200-day EMA has settled
-    stk_start = data_end - timedelta(days=window_days + 760)
+    # stock history: the 3-year EMA-cross chart (or the window, if longer) plus ~15 months before it,
+    # so each stock's 200-day EMA has settled and the 50-day average of the line has its first 50 days
+    stk_start = data_end - timedelta(days=max(window_days, CFG["cross_hist_max"]) + 460)
     try:
         px, src = load_indices(idx_start, data_end)
     except Exception as e:  # noqa: BLE001
@@ -588,7 +590,7 @@ def breadth_payload(window_days: int, dt_mode: str, use_breadth: bool) -> dict:
         # the 50 EMA > 200 EMA chart: at least a year, with a 50-session simple average of the percentage
         cross = cross.copy()
         cross["ema_sma"] = cross["ema_pct"].rolling(CFG["cross_sma"], min_periods=CFG["cross_sma"]).mean()
-        span = max(window_days, CFG["cross_hist_days"])
+        span = max(window_days, CFG["cross_hist_max"])
         hist = cross[cross.index > pd.Timestamp(data_end) - pd.Timedelta(days=span)]
         cross_hist = [_rec({"date": d, **r}) for d, r in hist.to_dict("index").items()]
     full = build_table(px, breadth, dt_mode, CFG)
