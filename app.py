@@ -74,6 +74,7 @@ CFG = {
     "cross_hist_days": 365,    # its chart opens on 1 year ...
     "cross_hist_max": 3 * 365, # ... and can show up to 3 years (1 / 2 / 3 year switch on the page)
     "cross_sma": 50,           # with a simple moving average of the line over this many sessions
+    "cross_sma_fast": 20,      # and a shorter one (drawn only; the zones use the 50-day average)
     "cross_zone_pts": 2.0,     # zones: line more than this many % points above its average = Bullish,
                                # more than this below = Bearish, within +/- this = Transition
     "breadth_zones": [         # (lower bound %, label) — checked top-down
@@ -592,6 +593,7 @@ def breadth_payload(window_days: int, dt_mode: str, use_breadth: bool) -> dict:
         # the 50 EMA > 200 EMA chart: at least a year, with a 50-session simple average of the percentage
         cross = cross.copy()
         cross["ema_sma"] = cross["ema_pct"].rolling(CFG["cross_sma"], min_periods=CFG["cross_sma"]).mean()
+        cross["ema_sma_fast"] = cross["ema_pct"].rolling(CFG["cross_sma_fast"], min_periods=CFG["cross_sma_fast"]).mean()
         gap = cross["ema_pct"] - cross["ema_sma"]          # in % points of the Nifty 500
         z = CFG["cross_zone_pts"]
         cross["ema_gap"] = gap
@@ -605,7 +607,7 @@ def breadth_payload(window_days: int, dt_mode: str, use_breadth: bool) -> dict:
     if cross is not None:
         view = view.join(cross, how="left")
     if cross is not None:
-        view = view.drop(columns=["ema_sma", "ema_gap", "ema_zone"], errors="ignore")
+        view = view.drop(columns=["ema_sma", "ema_sma_fast", "ema_gap", "ema_zone"], errors="ignore")
     rows = [_rec({"date": d, **r}) for d, r in view.reset_index().set_index("date").to_dict("index").items()]
     prev_close = {k: _j(view[k].iloc[-2]) if len(view) > 1 else None for k in INDICES}
     return {"ok": True, "asOf": _j(view.index[-1]), "rows": rows, "crossHist": cross_hist, "prevClose": prev_close,

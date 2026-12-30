@@ -187,6 +187,7 @@ function BreadthBody({ d }) {
                 <span className="section-note">
                   <b style={{ color: "var(--ink)" }}>{num(last.ema_above, 0)} of {num(last.ema_n, 0)}</b> ({num(last.ema_pct, 1)}%) on {day(d.asOf)}
                   {crossBack?.ema_above != null && `, ${signed(last.ema_above - crossBack.ema_above)} in ${cfg.breadth_delta_n} sessions`}
+                  {hl?.ema_sma_fast != null && <>. {cfg.cross_sma_fast ?? 20}-day average {num(hl.ema_sma_fast, 1)}%</>}
                   {sma != null && <>. Its {cfg.cross_sma}-day average is {num(sma, 1)}%, a gap of {signed(hl.ema_pct - sma, 1)} pts: <b style={{ color: ZONE[hl.ema_zone]?.ink }}>{hl.ema_zone}</b></>}
                 </span>
               </div>
@@ -195,7 +196,7 @@ function BreadthBody({ d }) {
               </div>
               <p className="section-note" style={{ marginBottom: 8 }}>
                 The longer-term trend under the surface: a stock whose {cfg.cross_fast} EMA is above its {cfg.cross_slow} EMA is in a medium-term uptrend.
-                The gold line is the {cfg.cross_sma}-day simple average of the green line. The shading compares the two each day:
+                The blue line is the {cfg.cross_sma_fast ?? 20}-day and the gold line the {cfg.cross_sma}-day simple average of the green line; the blue one turns sooner. The shading compares the two each day:
                 green when the line is more than {zpts} percentage points above its average (participation improving),
                 red when it is more than {zpts} points below (participation fading), and yellow (transition) when it is within ±{zpts} points. The dashed line marks half the index.
               </p>
@@ -203,6 +204,7 @@ function BreadthBody({ d }) {
                 dates={h.map((r) => r.date)} height={240} yFormat={(v) => `${num(v, 0)}%`}
                 series={[
                   { name: `${cfg.cross_fast} EMA above ${cfg.cross_slow} EMA`, values: h.map((r) => r.ema_pct), color: "#0e6b3a", width: 2 },
+                  { name: `${cfg.cross_sma_fast ?? 20}-day average`, values: h.map((r) => r.ema_sma_fast ?? null), color: "#2f4a8a", width: 1.5 },
                   { name: `${cfg.cross_sma}-day average`, values: h.map((r) => r.ema_sma ?? null), color: "#c9a13a", width: 2 },
                 ]}
                 bands={[{ label: "range", from: 0, to: 100, color: "transparent" }]}
@@ -217,7 +219,8 @@ function BreadthBody({ d }) {
               />
               <div className="legend">
                 <span><i className="line-key" style={{ borderColor: "#0e6b3a" }} />% of stocks with {cfg.cross_fast} EMA above {cfg.cross_slow} EMA</span>
-                <span><i className="line-key" style={{ borderColor: "#c9a13a" }} />{cfg.cross_sma}-day simple average</span>
+                <span><i className="line-key" style={{ borderColor: "#2f4a8a" }} />{cfg.cross_sma_fast ?? 20}-day simple average</span>
+                <span><i className="line-key" style={{ borderColor: "#c9a13a" }} />{cfg.cross_sma}-day simple average (sets the shading)</span>
                 {Object.entries(ZONE).map(([k, v]) => (
                   <span key={k}><i className="zone-key" style={{ background: v.fill }} />{k === "Bullish" ? `Green: more than ${zpts} pts above` : k === "Bearish" ? `Red: more than ${zpts} pts below` : `Yellow: within ±${zpts} pts`}</span>
                 ))}
