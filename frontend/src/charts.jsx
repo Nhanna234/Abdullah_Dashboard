@@ -75,7 +75,7 @@ export function Ribbon({ rows }) {
 }
 
 /* ---------- line chart: close vs EMAs, or any set of series ---------- */
-export function LineChart({ dates, series, height = 180, yFormat = (v) => num(v, 0), bands, refLines, markers, strip, extra }) {
+export function LineChart({ dates, series, height = 180, yFormat = (v) => num(v, 0), bands, vbands, refLines, markers, strip, extra }) {
   const tip = useTip();
   const w = useWidth(tip.box);
   const all = series.flatMap((s) => s.values).filter((v) => v != null);
@@ -123,6 +123,19 @@ export function LineChart({ dates, series, height = 180, yFormat = (v) => num(v,
           {bands && bands.map((b) => (
             <rect key={b.label} x={left} width={iw} y={y(b.to)} height={y(b.from) - y(b.to)} fill={b.color} />
           ))}
+          {vbands && (() => {
+            // vertical shading: one colour per day (null = none), drawn as runs of the same colour
+            const half = dates.length > 1 ? iw / (dates.length - 1) / 2 : iw / 2;
+            const runs = [];
+            vbands.forEach((c, i) => {
+              const r = runs[runs.length - 1];
+              if (r && r.c === c && r.end === i - 1) r.end = i; else runs.push({ c, start: i, end: i });
+            });
+            return runs.filter((r) => r.c).map((r) => {
+              const x0 = Math.max(left, x(r.start) - half), x1 = Math.min(left + iw, x(r.end) + half);
+              return <rect key={r.start} x={x0} width={Math.max(x1 - x0, 0.5)} y={top} height={ih} fill={r.c} />;
+            });
+          })()}
           {ticksY.map((t) => (
             <g key={t}>
               <line x1={left} x2={left + iw} y1={y(t)} y2={y(t)} stroke="var(--line-soft)" />

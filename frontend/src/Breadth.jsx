@@ -175,6 +175,10 @@ function BreadthBody({ d }) {
         const h = all.filter((r) => r.date > fromIso);
         const hl = h[h.length - 1];
         const sma = hl?.ema_sma;
+        const ZONE = { Bullish: { fill: "rgba(14,107,58,.16)", ink: "var(--up)" },
+                       Bearish: { fill: "rgba(163,34,47,.14)", ink: "var(--down)" },
+                       Transition: { fill: "rgba(214,170,40,.20)", ink: "var(--gold-ink)" } };
+        const zpts = cfg.cross_zone_pts ?? 2;
         return (
           <section className="section">
             <div className="panel">
@@ -183,7 +187,7 @@ function BreadthBody({ d }) {
                 <span className="section-note">
                   <b style={{ color: "var(--ink)" }}>{num(last.ema_above, 0)} of {num(last.ema_n, 0)}</b> ({num(last.ema_pct, 1)}%) on {day(d.asOf)}
                   {crossBack?.ema_above != null && `, ${signed(last.ema_above - crossBack.ema_above)} in ${cfg.breadth_delta_n} sessions`}
-                  {sma != null && <>. Its {cfg.cross_sma}-day average is {num(sma, 1)}%, so the line is <b style={{ color: hl.ema_pct >= sma ? "var(--up)" : "var(--down)" }}>{hl.ema_pct >= sma ? "above" : "below"}</b> it</>}
+                  {sma != null && <>. Its {cfg.cross_sma}-day average is {num(sma, 1)}%, a gap of {signed(hl.ema_pct - sma, 1)} pts: <b style={{ color: ZONE[hl.ema_zone]?.ink }}>{hl.ema_zone}</b></>}
                 </span>
               </div>
               <div className="controls" style={{ margin: "6px 0 8px" }}>
@@ -191,7 +195,9 @@ function BreadthBody({ d }) {
               </div>
               <p className="section-note" style={{ marginBottom: 8 }}>
                 The longer-term trend under the surface: a stock whose {cfg.cross_fast} EMA is above its {cfg.cross_slow} EMA is in a medium-term uptrend.
-                The gold line is the {cfg.cross_sma}-day simple average of the green line: green above gold means participation is improving, below means it is fading. The dashed line marks half the index.
+                The gold line is the {cfg.cross_sma}-day simple average of the green line. The shading compares the two each day:
+                green when the line is more than {zpts} percentage points above its average (participation improving),
+                red when it is more than {zpts} points below (participation fading), and yellow (transition) when it is within ±{zpts} points. The dashed line marks half the index.
               </p>
               <LineChart
                 dates={h.map((r) => r.date)} height={240} yFormat={(v) => `${num(v, 0)}%`}
@@ -199,13 +205,22 @@ function BreadthBody({ d }) {
                   { name: `${cfg.cross_fast} EMA above ${cfg.cross_slow} EMA`, values: h.map((r) => r.ema_pct), color: "#0e6b3a", width: 2 },
                   { name: `${cfg.cross_sma}-day average`, values: h.map((r) => r.ema_sma ?? null), color: "#c9a13a", width: 2 },
                 ]}
-                bands={[{ label: "lower", from: 0, to: 50, color: "rgba(236,122,104,.07)" }, { label: "upper", from: 50, to: 100, color: "rgba(93,190,126,.08)" }]}
+                bands={[{ label: "range", from: 0, to: 100, color: "transparent" }]}
+                vbands={h.map((r) => ZONE[r.ema_zone]?.fill ?? null)}
                 refLines={[50]}
-                extra={(i) => h[i].ema_above == null ? null : <div>{num(h[i].ema_above, 0)} of {num(h[i].ema_n, 0)} stocks</div>}
+                extra={(i) => h[i].ema_above == null ? null : (
+                  <>
+                    <div>{num(h[i].ema_above, 0)} of {num(h[i].ema_n, 0)} stocks</div>
+                    {h[i].ema_zone && <div>Gap {signed(h[i].ema_gap, 1)} pts: {h[i].ema_zone}</div>}
+                  </>
+                )}
               />
               <div className="legend">
                 <span><i className="line-key" style={{ borderColor: "#0e6b3a" }} />% of stocks with {cfg.cross_fast} EMA above {cfg.cross_slow} EMA</span>
                 <span><i className="line-key" style={{ borderColor: "#c9a13a" }} />{cfg.cross_sma}-day simple average</span>
+                {Object.entries(ZONE).map(([k, v]) => (
+                  <span key={k}><i className="zone-key" style={{ background: v.fill }} />{k === "Bullish" ? `Green: more than ${zpts} pts above` : k === "Bearish" ? `Red: more than ${zpts} pts below` : `Yellow: within ±${zpts} pts`}</span>
+                ))}
                 <span>{day(h[0]?.date)} to {day(hl?.date)}</span>
               </div>
             </div>
